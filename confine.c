@@ -52,5 +52,3 @@ void confine(const struct confine_opts *o)
     if (!o->no_seccomp) install_seccomp();
     if (!o->no_mac) enter_mac();
 }
-
-
