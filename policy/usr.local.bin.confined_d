@@ -1,0 +1,37 @@
+#include <tunables/global>
+
+profile confined_d /home/kali/os-sec-project/confined_d flags=(attach_disconnected) {
+  /lib/** mr,
+  /usr/lib/** mr,
+  /lib64/** mr,
+  /usr/lib64/** mr,
+  /etc/ld.so.cache r,
+  /etc/passwd r,
+  /etc/nsswitch.conf r,
+  /proc/self/attr/current r,
+  /proc/@{pid}/status r,
+  /proc/@{pid}/attr/current r,
+  /dev/null rw,
+
+  network inet stream,
+  deny network raw,
+  deny network inet dgram,
+  deny network unix,
+
+  capability setgid,
+  capability setuid,
+  deny capability sys_admin,
+  deny capability sys_ptrace,
+  deny capability sys_module,
+  deny capability dac_override,
+  deny capability dac_read_search,
+  deny capability setpcap,
+  deny capability net_raw,
+  deny capability net_admin,
+
+  deny /etc/shadow rwklx,
+  deny /etc/passwd wkl,
+  deny /root/** rwklx,
+
+  deny /** x,
+}
