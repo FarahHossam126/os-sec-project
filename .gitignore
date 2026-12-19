@@ -4,3 +4,6 @@
 confined_d
 run_tests
 *.o
+confined_d
+run_tests
+*.o
