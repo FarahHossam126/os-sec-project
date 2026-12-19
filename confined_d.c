@@ -15,6 +15,7 @@
 #include "common.h"
 #include "confine.h"
 #include "probes.h"
+#include "tests/extra_probes.h"
 
 #define MAX_CLIENTS 64
 #define MAX_LINE_BYTES 1024
@@ -35,7 +36,7 @@ static int make_listener(int port)
     if (port <= 0 || port > 65535)
         die_msg("invalid port number");
 
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) die("socket");
 
     int one = 1;
@@ -78,6 +79,24 @@ static bool queue_upper_line(struct client_conn *c, const char *line, size_t len
         unsigned char ch = (unsigned char)line[i];
         c->outbuf[c->outlen++] = (char)toupper(ch);
     }
+    return true;
+}
+
+/* Try to push pending output. Returns false if the client must be closed. */
+static bool flush_client(struct client_conn *c)
+{
+    while (c->outsent < c->outlen) {
+        ssize_t w = send(c->fd, c->outbuf + c->outsent,
+                         c->outlen - c->outsent, MSG_NOSIGNAL);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return true;
+            return false;
+        }
+        c->outsent += (size_t)w;
+    }
+    c->outsent = 0;
+    c->outlen = 0;
     return true;
 }
 
@@ -169,7 +188,7 @@ static void serve(int lfd)
         }
 
         if (pfds[0].revents & POLLIN) {
-            int cfd = accept(lfd, NULL, NULL);
+            int cfd = accept4(lfd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
             if (cfd < 0) {
                 if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
                     fprintf(stderr, "accept: %s\n", strerror(errno));
@@ -209,13 +228,14 @@ static void serve(int lfd)
                     close_client(&clients[i]);
                     continue;
                 }
-                ssize_t r = read(clients[i].fd,
+                ssize_t r = recv(clients[i].fd,
                                  clients[i].inbuf + clients[i].inlen,
-                                 sizeof(clients[i].inbuf) - clients[i].inlen);
+                                 sizeof(clients[i].inbuf) - clients[i].inlen, 0);
                 if (r <= 0) {
                     if (r < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
                         /* try later */
                     } else {
+                        (void)flush_client(&clients[i]);   /* EOF: deliver pending replies */
                         close_client(&clients[i]);
                         continue;
                     }
@@ -226,25 +246,18 @@ static void serve(int lfd)
                         close_client(&clients[i]);
                         continue;
                     }
+                    if (!flush_client(&clients[i])) {
+                        close_client(&clients[i]);
+                        continue;
+                    }
                 }
             }
 
             if (clients[i].fd >= 0 && (rev & POLLOUT) &&
                 clients[i].outsent < clients[i].outlen) {
-                ssize_t w = write(clients[i].fd,
-                                  clients[i].outbuf + clients[i].outsent,
-                                  clients[i].outlen - clients[i].outsent);
-                if (w < 0) {
-                    if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
-                        close_client(&clients[i]);
-                        continue;
-                    }
-                } else {
-                    clients[i].outsent += (size_t)w;
-                    if (clients[i].outsent == clients[i].outlen) {
-                        clients[i].outsent = 0;
-                        clients[i].outlen = 0;
-                    }
+                if (!flush_client(&clients[i])) {
+                    close_client(&clients[i]);
+                    continue;
                 }
             }
         }
@@ -281,10 +294,13 @@ int main(int argc, char **argv)
     }
 
     int lfd = make_listener(port);   /* bind before dropping privileges */
+    o.listen_fd = lfd;
     confine(&o);
 
     if (probe) {
         probe_result r = run_probe(probe);
+        if (r == PROBE_ERROR)
+            r = run_extra_probe(probe);  /* our own additional probes */
         fflush(stderr);
         _exit((int)r);               /* SIGSYS death is read as BLOCKED by the harness */
     }

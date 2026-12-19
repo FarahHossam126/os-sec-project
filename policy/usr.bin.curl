@@ -1,0 +1,25 @@
+# BONUS: AppArmor profile for a different program (curl), for comparison with confined_d.
+# Install as /etc/apparmor.d/usr.bin.curl ; try first in complain mode.
+#include <tunables/global>
+
+/usr/bin/curl {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>   # DNS, /etc/hosts, nsswitch
+  #include <abstractions/ssl_certs>
+
+  network inet stream,                  # outbound TCP (connect)
+  network inet6 stream,
+  network inet dgram,                   # DNS over UDP
+  network inet6 dgram,
+  deny network raw,
+
+  /usr/bin/curl mr,                     # attached by PATH, so the exec itself is confined
+  owner @{HOME}/Downloads/** rw,        # where downloads may be written
+  owner /tmp/curl-* rw,
+  owner @{HOME}/.curlrc r,
+
+  deny @{HOME}/.ssh/** rwklx,
+  deny /etc/shadow rwklx,
+  deny capability,
+  deny /** x,                           # no helpers, no shells
+}

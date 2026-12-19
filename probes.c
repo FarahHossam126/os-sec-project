@@ -8,11 +8,6 @@
 #include <unistd.h>
 #include "probes.h"
 
-const char *const probe_names[] = {
-    "read_shadow", "write_passwd", "exec_sh", "fork_child", "raw_socket",
-    "udp_socket", "unix_socket", "regain_root", "ptrace_self", "mount_tmpfs",
-    NULL
-};
 
 static probe_result opened(const char *path, int flags)
 {

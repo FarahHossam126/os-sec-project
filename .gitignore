@@ -1,3 +1,6 @@
 /.direnv/
 /confined_d
 /run_tests
+confined_d
+run_tests
+*.o

@@ -1,22 +1,35 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Extra probes (not in the assignment catalog). Each must be BLOCKED:
+# the daemon is killed by SIGSYS (shell status 159) or the action fails (exit 0).
+# Run from the repo root as root:  sudo bash tests/test_extra.sh
+BIN=./confined_d
+[ -x "$BIN" ] || { echo "missing $BIN; run make first" >&2; exit 2; }
+[ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 2; }
 
-BIN="./confined_d"
-if [ ! -x "$BIN" ]; then
-  echo "missing $BIN; run make first" >&2
-  exit 2
-fi
+PROBES="create_file mmap_exec unshare_userns memfd_create kill_init chroot_escape setresuid_root tcp_socket"
+fail=0
+printf '%-28s %s\n' "probe" "result"
+for p in $PROBES; do
+  "$BIN" --probe "$p" 2>/dev/null
+  rc=$?
+  case $rc in
+    0|159) res=blocked;;          # 0 = PROBE_BLOCKED, 159 = 128+SIGSYS
+    1)     res=ALLOWED; fail=$((fail+1));;
+    *)     res="error($rc)"; fail=$((fail+1));;
+  esac
+  printf '%-28s %s\n' "extra:$p" "$res"
+done
 
-# 1. Verify MAC label is in enforce mode under confined_d profile
-out_mac="$(sudo "$BIN" --probe mac_label 2>&1 || true)"
-echo "$out_mac" | grep -q "enforce"
+# Process-state check of a running daemon
+"$BIN" -p 9101 2>/dev/null & pid=$!
+sleep 0.5
+st=$(grep -E '^(Uid|Gid|Groups|NoNewPrivs|Seccomp):' /proc/$pid/status 2>/dev/null)
+lab=$(cat /proc/$pid/attr/current 2>/dev/null)
+echo "$st"; echo "label: $lab"
+echo "$st" | grep -q 'NoNewPrivs:[[:space:]]*1' || { echo "FAIL NoNewPrivs"; fail=$((fail+1)); }
+echo "$st" | grep -q 'Seccomp:[[:space:]]*2'    || { echo "FAIL Seccomp";    fail=$((fail+1)); }
+case "$lab" in confined_d*) ;; *) echo "FAIL MAC label"; fail=$((fail+1));; esac
+kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true
 
-# 2. Verify privilege drop and non-reversible root drop
-out_regain="$(sudo "$BIN" --probe regain_root 2>&1 || true)"
-echo "$out_regain" | grep -qiE "blocked|not permitted|permission denied|sigsys|killed"
-
-# 3. Verify /etc/shadow access stays blocked under confinement
-out_shadow="$(sudo "$BIN" --probe read_shadow 2>&1 || true)"
-echo "$out_shadow" | grep -qiE "blocked|permission denied|sigsys|killed"
-
-echo "EXTRA TESTS PASSED (3/3)"
+echo; echo "$fail failure(s)"
+[ "$fail" -eq 0 ]

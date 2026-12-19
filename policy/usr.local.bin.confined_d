@@ -1,37 +1,53 @@
+# AppArmor profile for confined_d  (install: /usr/local/bin/confined_d)
+#
+# Design: the profile has NO path attachment. confined_d starts unconfined,
+# does its root-only setup, drops to user confd, sets NO_NEW_PRIVS, loads
+# seccomp, and only then switches into this profile with
+#   write("changeprofile confined_d") -> /proc/self/attr/current
+# so the profile never needs CAP_SETUID/CAP_SETGID and can deny all
+# capabilities. It also works wherever the binary is installed.
+# Load in ENFORCE mode:  sudo apparmor_parser -r policy/usr.local.bin.confined_d
+
 #include <tunables/global>
 
-profile confined_d /home/kali/os-sec-project/confined_d flags=(attach_disconnected) {
-  /lib/** mr,
-  /usr/lib/** mr,
-  /lib64/** mr,
-  /usr/lib64/** mr,
-  /etc/ld.so.cache r,
-  /etc/passwd r,
-  /etc/nsswitch.conf r,
-  /proc/self/attr/current r,
-  /proc/@{pid}/status r,
-  /proc/@{pid}/attr/current r,
-  /dev/null rw,
+profile confined_d flags=(attach_disconnected) {
 
+  # ---- capabilities: none ------------------------------------------------
+  deny capability,
+
+  signal (receive) peer=unconfined,
+
+  # ---- network: TCP only (accept/send/receive on the listening socket) ---
   network inet stream,
   deny network raw,
   deny network inet dgram,
   deny network unix,
+  deny network inet6,
+  deny network netlink,
+  deny network packet,
 
-  capability setgid,
-  capability setuid,
-  deny capability sys_admin,
-  deny capability sys_ptrace,
-  deny capability sys_module,
-  deny capability dac_override,
-  deny capability dac_read_search,
-  deny capability setpcap,
-  deny capability net_raw,
-  deny capability net_admin,
+  # ---- files explicitly denied (required by the assignment) --------------
+  deny /etc/shadow      rwklx,
+  deny /etc/passwd      wklx,
+  deny /home/**         rwklx,
+  deny /root/**         rwklx,
 
-  deny /etc/shadow rwklx,
-  deny /etc/passwd wkl,
-  deny /root/** rwklx,
-
+  # ---- no execution of anything (no ix / px / ux / cx anywhere) ----------
   deny /** x,
+  deny ptrace,
+  deny mount,
+  deny umount,
+  deny pivot_root,
+
+  # ---- the few files still touched after the profile switch --------------
+  # libraries already mapped at startup (read-only, no write, no exec bit)
+  /lib/**           mr,
+  /usr/lib/**       mr,
+  # re-validation of the pre-opened attr fd (one write + one read-back)
+  /proc/@{pid}/attr/current          rw,
+  /proc/@{pid}/attr/apparmor/current rw,
+  # stderr logging goes to /dev/null, a tty or a pipe (pipes are not mediated)
+  /dev/null    rw,
+  /dev/pts/*   rw,
+  /dev/tty*    rw,
 }

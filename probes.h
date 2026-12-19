@@ -7,6 +7,4 @@ typedef enum { PROBE_BLOCKED = 0, PROBE_ALLOWED = 1, PROBE_ERROR = 2 } probe_res
  * succeeded, ERROR for an unknown probe name. */
 probe_result run_probe(const char *name);
 
-extern const char *const probe_names[];   /* NULL-terminated */
-
 #endif

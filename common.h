@@ -5,7 +5,8 @@
 #include <string.h>
 #include <errno.h>
 
-#define die(what) do { fprintf(stderr, "%s: %s\n", (what), strerror(errno)); exit(1); } while (0)
-#define die_msg(msg) do { fprintf(stderr, "%s\n", (msg)); exit(1); } while (0)
+/* exit code 3 = setup failure; the harness maps it to ERROR, never to ALLOWED (1) */
+#define die(what) do { fprintf(stderr, "%s: %s\n", (what), strerror(errno)); exit(3); } while (0)
+#define die_msg(msg) do { fprintf(stderr, "%s\n", (msg)); exit(3); } while (0)
 
 #endif
